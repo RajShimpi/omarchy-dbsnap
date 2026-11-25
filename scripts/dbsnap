@@ -2,7 +2,7 @@
 """Local database snapshots for the DB Snapshots bar widget (techspawn.dbsnap).
 
   dbsnap list                            JSON: databases found + saved snapshots (read-only)
-  dbsnap snapshot <id> [note]            dump a LOCAL database into a compressed snapshot
+  dbsnap snapshot <id> [--note]          dump a LOCAL database into a compressed snapshot
   dbsnap restore <file> --yes            put a snapshot back into its LOCAL database
                                          (saves a "before restore" safety snapshot first)
   dbsnap restore <file> --yes --copy     restore into a NEW database instead (auto name)
@@ -1046,6 +1046,35 @@ def snapshots():
     return out
 
 
+def unname_notes():
+    """1.1.x put the note into the file name, which restore and delete pass as an
+    argument. Keep the note in the .json only and rename such snapshots."""
+    for x in snapshots():
+        path = x["file"]
+        folder, name = os.path.split(path)
+        ext = next(e for e in SNAP_EXT if name.endswith(e))
+        stamp, sep, label = name[:-len(ext)].partition("_")
+        if not sep or x["auto"] or label == "before-restore":
+            continue
+        try:
+            at = time.mktime(time.strptime(stamp, "%Y%m%d-%H%M%S"))
+        except (ValueError, OverflowError):
+            continue                          # not a name this script made
+        new = os.path.join(folder, stamp + ext)
+        while os.path.exists(new) or os.path.exists(new + ".json"):
+            at += 1
+            new = os.path.join(folder, time.strftime("%Y%m%d-%H%M%S", time.localtime(at)) + ext)
+        meta = snap_meta(path)
+        meta.update({"note": x["note"], "auto": False})
+        meta.setdefault("engine", x["engine"])
+        with contextlib.suppress(OSError):
+            with open(new + ".json", "w") as f:
+                json.dump(meta, f)
+            os.rename(path, new)
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(path + ".json")
+
+
 def snapshot_path(path):
     p = os.path.realpath(path)
     if not p.startswith(STORE + os.sep) or not p.endswith(SNAP_EXT) or p.count(os.sep) - STORE.count(os.sep) != 3:
@@ -1306,7 +1335,7 @@ def do_snapshot(t, s, note="", auto=False):
     for part in glob.glob(os.path.join(glob.escape(d), "*.part*")):  # we hold the lock: leftovers of a killed run
         with contextlib.suppress(OSError):
             os.remove(part)
-    slug = re.sub(r"[^A-Za-z0-9]+", "-", note).strip("-")[:40]
+    slug = "before-restore" if auto else ""   # a note never goes into the file name: names show up in argv
     ext = ".sqlite.gz" if t["engine"] == "sqlite" else ".sql.gz"
     while True:
         path = os.path.join(d, time.strftime("%Y%m%d-%H%M%S") + (("_" + slug) if slug else "") + ext)
@@ -1558,11 +1587,15 @@ def main(a):
     global SETTINGS
     private_store()
     SETTINGS = settings()
+    if not running():
+        unname_notes()
     cmd = a[0] if a else ""
     if cmd == "list" and len(a) == 1:
         return cmd_list()
-    if cmd == "snapshot" and len(a) >= 2:
-        return cmd_snapshot(a[1], " ".join(a[2:]))
+    if cmd == "snapshot" and (len(a) == 2 or a[2:] == ["--note"]):
+        # The note is read from stdin: arguments are visible to other local accounts.
+        note = " ".join(sys.stdin.read(4096).split()) if a[2:] else ""
+        return cmd_snapshot(a[1], note)
     if cmd == "restore" and len(a) >= 2:
         flags, into = a[2:], ""
         if "--into" in flags:

@@ -91,7 +91,7 @@ Panel {
 
   function refresh() { if (!listProc.running) listProc.running = true }
 
-  function run(args, key, text) {
+  function run(args, key, text, input) {
     if (actProc.running) return
     busy = key
     busyText = text
@@ -99,12 +99,15 @@ Panel {
     status = ""
     statusIsError = false
     actProc.command = [helper].concat(args)
+    actProc.input = input || ""
+    actProc.stdinEnabled = true
     actProc.running = true
   }
 
   function snapshot(t) {
     var note = noteField.text.trim()
-    run(["snapshot", t.id].concat(note ? [note] : []), t.id, "Saving a snapshot of " + t.db + "…")
+    // The note goes over stdin: arguments are visible to other local accounts.
+    run(["snapshot", t.id].concat(note ? ["--note"] : []), t.id, "Saving a snapshot of " + t.db + "…", note)
     noteField.text = ""
   }
 
@@ -183,6 +186,12 @@ Panel {
 
   Process {
     id: actProc
+    property string input: ""
+    onStarted: {
+      if (input !== "") write(input + "\n")
+      input = ""
+      stdinEnabled = false   // closes stdin, so the helper's read returns
+    }
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {

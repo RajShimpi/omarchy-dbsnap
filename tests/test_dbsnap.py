@@ -365,8 +365,8 @@ class CliSqliteTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def cli(self, *args, ok=True):
-        r = subprocess.run([sys.executable, HELPER, *args], env=self.env, capture_output=True, text=True, timeout=60)
+    def cli(self, *args, ok=True, input=""):
+        r = subprocess.run([sys.executable, HELPER, *args], env=self.env, input=input, capture_output=True, text=True, timeout=60)
         out = json.loads(r.stdout)
         if ok:
             self.assertEqual(r.returncode, 0, (args, r.stdout, r.stderr))
@@ -393,8 +393,8 @@ class CliSqliteTest(unittest.TestCase):
         # remote targets are refused for every action
         self.assertIn("not on this machine", self.cli("snapshot", remote[0]["id"], ok=False)["error"])
 
-        snap = self.cli("snapshot", "shop:dev.db", "before", "migration")["file"]
-        self.assertTrue(snap.endswith("_before-migration.sqlite.gz"))
+        snap = self.cli("snapshot", "shop:dev.db", "--note", input="before migration\n")["file"]
+        self.assertRegex(os.path.basename(snap), r"^\d{8}-\d{6}\.sqlite\.gz$")  # no note in the name
         con = sqlite3.connect(self.db)
         con.executescript("delete from items; create table extra(x); insert into items(name) values ('zzz');")
         con.close()
@@ -424,6 +424,21 @@ class CliSqliteTest(unittest.TestCase):
         self.assertIn("Not a dbsnap snapshot", self.cli("delete", self.db, ok=False)["error"])
         self.cli("delete", snap)
         self.assertFalse(os.path.exists(snap))
+
+    def test_old_noted_file_names_are_renamed(self):
+        new = self.cli("snapshot", "shop:dev.db", "--note", input="secret plan")["file"]
+        old = new.replace(".sqlite.gz", "_secret-plan.sqlite.gz")
+        os.rename(new, old)
+        os.rename(new + ".json", old + ".json")
+        snaps = self.cli("list")["snapshots"]
+        self.assertEqual([(s["file"], s["note"], s["kept"]) for s in snaps], [(new, "secret plan", True)])
+        self.assertFalse(os.path.exists(old) or os.path.exists(old + ".json"))
+
+        # without a .json the old name is the only copy of the note
+        os.rename(new, old)
+        os.remove(new + ".json")
+        self.assertEqual([s["note"] for s in self.cli("list")["snapshots"]], ["secret plan"])
+        self.assertFalse(os.path.exists(old))
 
     def test_bad_env_and_settings_do_not_break_list(self):
         bad = os.path.join(self.tmp.name, "projects", "broken")

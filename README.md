@@ -191,8 +191,9 @@ When the panel is open:
 A database's id is `<project>:<database>`. The project is its folder relative
 to the root, for example `shop/api:shop_dev`. Snapshots are saved in
 `~/.local/share/omarchy-dbsnap/<project>/<database>/` as
-`YYYYMMDD-HHMMSS[_note].sql.gz` (`.sqlite.gz` for SQLite) with a small `.json`
-file next to each one that holds the note. A snapshot is a full copy of the
+`YYYYMMDD-HHMMSS.sql.gz` (`.sqlite.gz` for SQLite; safety copies end in
+`_before-restore`) with a small `.json` file next to each one that holds the note.
+Notes are never part of a file name or a command argument. A snapshot is a full copy of the
 database, so the folders are `0700` and the files `0600`: only you can read
 them. A store made by an older version is tightened the next time it runs.
 
@@ -221,7 +222,7 @@ too:
 
 ```
 dbsnap list                        JSON: .targets, .snapshots, .running, .errors
-dbsnap snapshot <id> [note]
+dbsnap snapshot <id> [--note]      --note reads the note from stdin
 dbsnap restore <file> --yes        add --copy, or --into <name>, for a new database
 dbsnap delete <file>
 dbsnap prune <id>
