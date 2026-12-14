@@ -103,9 +103,12 @@ Restoring into a new database needs permission to create databases
 ## Install
 
 ```bash
-omarchy plugin add https://github.com/RajShimpi/omarchy-dbsnap
-omarchy bar put techspawn.dbsnap
+omarchy plugin add https://github.com/RajShimpi/omarchy-dbsnap --enable
 ```
+
+The widget goes in the right section of the bar by default; move it with
+`omarchy bar move techspawn.dbsnap --section <section>`, where the section is
+`left`, `centerBegin`, `center`, `centerEnd`, `tray` or `right`.
 
 You can also use **Install plugin** in the Omarchy menu with the repository
 URL.
